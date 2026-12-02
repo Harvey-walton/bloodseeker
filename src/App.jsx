@@ -1999,10 +1999,13 @@ const dieValue=d=>parseInt(String(d||"d8").replace(/[^0-9]/g,""))||8;
 const restHeal=ch=>Math.max(0,dieValue(ch.hitDieMax)+abMod(ch.con));
 const MARK_DAYS=7,MAX_MARKS=4;
 const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
-const DEFAULT_CLOCK={dayNo:0,month:4,day:20,year:""};
-const clockOf=d=>({...DEFAULT_CLOCK,...((d&&d.clock)||{})});
-const addDays=(c,n)=>{const dt=new Date(2001,(c.month||4)-1,(c.day||20)+n);return{...c,dayNo:(c.dayNo||0)+n,month:dt.getMonth()+1,day:dt.getDate()};};
-const fmtDate=c=>{const d=c.day||1;const sfx=(d%10===1&&d!==11)?"st":(d%10===2&&d!==12)?"nd":(d%10===3&&d!==13)?"rd":"th";return`${d}${sfx} ${MONTHS[(c.month||1)-1]}${c.year?" "+c.year:""}`;};
+// the campaign year: 372 of the Third Age (rolls over to 373 after 31st December)
+const START_YEAR=372;
+const DEFAULT_CLOCK={dayNo:0,month:4,day:20,year:START_YEAR};
+const clockOf=d=>{const c={...DEFAULT_CLOCK,...((d&&d.clock)||{})};const y=parseInt(c.year,10);return{...c,year:isNaN(y)?START_YEAR:y};};
+const addDays=(c,n)=>{const dt=new Date(2001,(c.month||4)-1,(c.day||20)+n);const y=(parseInt(c.year,10)||START_YEAR)+(dt.getFullYear()-2001);return{...c,dayNo:(c.dayNo||0)+n,month:dt.getMonth()+1,day:dt.getDate(),year:y};};
+const fmtDate=c=>{const d=c.day||1;const sfx=(d%10===1&&d!==11)?"st":(d%10===2&&d!==12)?"nd":(d%10===3&&d!==13)?"rd":"th";const y=parseInt(c.year,10)||START_YEAR;return`${d}${sfx} ${MONTHS[(c.month||1)-1]}, ${y} TA`;};
+const fmtDateLong=c=>{const d=c.day||1;const sfx=(d%10===1&&d!==11)?"st":(d%10===2&&d!==12)?"nd":(d%10===3&&d!==13)?"rd":"th";const y=parseInt(c.year,10)||START_YEAR;return`${d}${sfx} of ${MONTHS[(c.month||1)-1]}, ${y} of the Third Age`;};
 
 /* ════ MAP PIECES: each character's chess piece on the map, and the travel log in Session Details ════ */
 // char.piece = picture (white background removed), char.pieceAspect = height/width
@@ -2073,7 +2076,7 @@ function GameClock({data,setData}){
   const btn={fontFamily:"Cinzel",fontSize:10,padding:"3px 8px",borderRadius:4,border:"1px solid var(--border2)",background:"rgba(255,240,200,0.08)",color:"var(--gold3)",cursor:"pointer",whiteSpace:"nowrap"};
   const target=dlg?addDays(c,Math.max(1,parseInt(dlg.days)||1)):null;
   return(<div className="sf-clock" style={{display:"flex",alignItems:"center",gap:5}}>
-    <span title="In-game date" style={{fontFamily:"Cinzel",fontSize:12,color:"var(--gold3)",whiteSpace:"nowrap"}}>{fmtDate(c)}</span>
+    <span title={fmtDateLong(c)} style={{fontFamily:"Cinzel",fontSize:12,color:"var(--gold3)",whiteSpace:"nowrap"}}>{fmtDate(c)}</span>
     <button onClick={()=>open("next")} style={btn} title="Move on one day (1 gp expenses each)">Next day ▸</button>
     <button onClick={()=>open("skip")} style={btn} title="Skip several days">Time skip</button>
     {(c.history||[]).length>0&&<button onClick={()=>{if(window.confirm(`Go back to ${fmtDate(c.history[0].clock)}? This puts gold, HP and death marks back how they were.`))setData(d=>undoDay(d));}} style={btn} title="Undo the last day / time skip">↶ Back</button>}
