@@ -557,7 +557,7 @@ function MentionTextarea({value,onCommit,style,className,placeholder,autoFocus,g
 const NB_LINE=28;
 const nbPaper={backgroundImage:`repeating-linear-gradient(to bottom,transparent 0,transparent ${NB_LINE-1}px,rgba(154,112,32,0.16) ${NB_LINE-1}px,rgba(154,112,32,0.16) ${NB_LINE}px)`,backgroundPosition:"0 10px",lineHeight:NB_LINE+"px",fontSize:15.5,fontFamily:"Crimson Pro,serif",color:"var(--ink)",padding:"10px 16px 18px",minHeight:NB_LINE*12+28};
 const isGrammarly=t=>{let n=t;while(n&&n!==document){if(n.tagName&&/^GRAMMARLY/i.test(n.tagName))return true;n=n.parentNode||n.host;}return false;};
-function NotebookBox({label,value,onCommit,canEdit}){
+function NotebookBox({label,value,onCommit,canEdit,rewrite,icon,emptyText}){
   const ctx=useContext(LinkCtx);const [ed,setEd]=useState(false);const box=useRef(null);
   const [rw,setRw]=useState(false);const [undo,setUndo]=useState(null);
   const has=!!(value||"").trim();
@@ -568,24 +568,22 @@ function NotebookBox({label,value,onCommit,canEdit}){
   useEffect(()=>{if(!undo)return;const t=setTimeout(()=>setUndo(null),20000);return()=>clearTimeout(t);},[undo]);
   return(<div ref={box} className="sf-notebook" style={{background:"#fbf6ea",border:"1px solid var(--border2)",borderRadius:6,boxShadow:"0 1px 6px rgba(60,40,10,0.12)",display:"flex",flexDirection:"column",position:"relative"}}>
     <div style={{fontFamily:"Cinzel",fontSize:12,letterSpacing:".08em",color:"var(--gold)",padding:"9px 16px 7px",borderBottom:"2px solid rgba(163,36,30,0.35)",background:"rgba(196,154,48,0.08)",display:"flex",alignItems:"center",gap:8,borderRadius:"6px 6px 0 0"}}>
-      <span style={{flex:1}}>✒️ {label}</span>{canEdit&&!ed&&!has&&<span style={{fontSize:9.5,color:"var(--ink3)",fontFamily:"Crimson Pro",fontStyle:"italic",letterSpacing:0}}>tap to write · @ to link</span>}
-      {canEdit&&has&&<button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setRw(true)} title="Have ChatGPT tidy this up or turn it into a story — your gold links stay"
-        style={{fontFamily:"Crimson Pro,serif",fontSize:12,letterSpacing:0,padding:"1px 9px",border:"1px solid var(--gold2)",background:"rgba(196,154,48,0.12)",color:"var(--ink)",borderRadius:10,cursor:"pointer"}}>✨ Rewrite</button>}
+      <span style={{flex:1}}>{icon||"✒️"} {label}</span>{canEdit&&!ed&&!has&&!rewrite&&<span style={{fontSize:9.5,color:"var(--ink3)",fontFamily:"Crimson Pro",fontStyle:"italic",letterSpacing:0}}>tap to write · @ to link</span>}
+      {canEdit&&rewrite&&<button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setRw(true)} title={rewrite.tip}
+        style={{fontFamily:"Crimson Pro,serif",fontSize:12.5,letterSpacing:0,padding:"2px 10px",border:"1px solid var(--gold2)",background:"rgba(196,154,48,0.18)",color:"var(--ink)",borderRadius:10,cursor:"pointer"}}>{rewrite.button}</button>}
     </div>
     {undo!=null&&<div style={{fontSize:12.5,padding:"5px 16px",background:"rgba(60,140,60,0.1)",color:"var(--ink2)",display:"flex",gap:8,alignItems:"center"}}>
       <span style={{flex:1}}>✨ Rewritten.</span><button type="button" className="btn" style={{fontSize:11,padding:"1px 8px"}} onClick={()=>{onCommit(undo);setUndo(null);}}>↶ Undo</button></div>}
-    {rw&&<RewriteBox label={label} value={value||""} onClose={()=>setRw(false)} onApply={v=>{setUndo(value||"");onCommit(v);setRw(false);setEd(false);}}/>}
+    {rw&&rewrite&&<RewriteBox title={rewrite.title} source={rewrite.source()} intro={rewrite.intro} onClose={()=>setRw(false)} onApply={v=>{setUndo(value||"");onCommit(v);setRw(false);setEd(false);}}/>}
     {ed&&canEdit
       ?<MentionTextarea value={value||""} onCommit={onCommit} autoFocus grow live noHint placeholder="Write anything… type @ to link a person, place or thing" className="sf-nb-text"
           style={{...nbPaper,width:"100%",border:"none",outline:"none",resize:"none",display:"block",overflow:"hidden"}}/>
       :<div className="sf-nb-text" onClick={e=>{if(e.target.closest&&e.target.closest("a"))return;if(canEdit)setEd(true);}} style={{...nbPaper,whiteSpace:"pre-wrap",cursor:canEdit?"text":"default",wordBreak:"break-word"}}>
-        {has?richNodes(value,ctx):<span style={{color:"var(--ink3)",fontStyle:"italic",opacity:.7}}>{canEdit?"Tap here to start writing…":"Nothing written yet."}</span>}</div>}
+        {has?richNodes(value,ctx):<span style={{color:"var(--ink3)",fontStyle:"italic",opacity:.7}}>{emptyText||(canEdit?"Tap here to start writing…":"Nothing written yet.")}</span>}</div>}
   </div>);
 }
 /* ════ ✨ REWRITE — send the notes to ChatGPT with each gold link as a [[marker]], paste the answer back, markers become links again ════ */
-const REWRITE_MODES={
-  tidy:{label:"Tidy it up",text:"Tidy up these Dungeons & Dragons session notes. Fix spelling, grammar and punctuation and make them read smoothly, but keep them in the writer's own voice, keep every fact, and don't add anything new. Keep them about the same length."},
-  story:{label:"Story recap",text:"Rewrite these Dungeons & Dragons session notes as a story-style recap of the session: past tense, from the party's point of view, in a vivid fantasy style. Keep every fact and event in the same order and don't invent anything that didn't happen."}};
+const WRITEUP_INTRO="Below are each player's notes from the same Dungeons & Dragons session. Combine them into one story-style recap of the session: past tense, told from the party's point of view, in a vivid fantasy style. Merge anything that overlaps, keep every fact and event in the order it happened, and don't invent anything that didn't happen. Don't mention whose notes said what.";
 function toMarkers(text){const links={};const out=(text||"").replace(new RegExp(LINK_RE.source,"g"),(m,name,sec,id)=>{const k=name.trim();if(!links[k.toLowerCase()])links[k.toLowerCase()]={name:k,sec,id};return`[[${k}]]`;});return{out,links};}
 function fromMarkers(text,links,entries){
   const used=new Set();
@@ -593,23 +591,21 @@ function fromMarkers(text,links,entries){
     const l=links[k]||(entries||[]).find(e=>e.name.toLowerCase()===k);if(!l)return name.trim();used.add(k);return`[@${name.trim()}](lore:${l.sec}:${l.id})`;});
   return{out:out.replace(/\n{3,}/g,"\n\n").trim(),missing:Object.values(links).filter(l=>!used.has(l.name.toLowerCase())).map(l=>l.name)};
 }
-function RewriteBox({label,value,onApply,onClose}){
+function RewriteBox({title,source,intro,onApply,onClose}){
   const ctx=useContext(LinkCtx);
-  const [mode,setMode]=useState("tidy");const [copied,setCopied]=useState(false);const [pasted,setPasted]=useState("");
-  const {out:marked,links}=useMemo(()=>toMarkers(value),[value]);
-  const prompt=`${REWRITE_MODES[mode].text}\n\nWords in double square brackets like [[Belloc]] are links in our wiki. Keep every one of them exactly as written, brackets included — don't change their spelling, and don't put brackets on anything else. Reply with only the rewritten notes, no intro or headings.\n\nNOTES:\n${marked}`;
+  const [copied,setCopied]=useState(false);const [pasted,setPasted]=useState("");
+  const {out:marked,links}=useMemo(()=>toMarkers(source),[source]);
+  const prompt=`${intro}\n\nWords in double square brackets like [[Belloc]] are links in our wiki. Keep every one of them exactly as written, brackets included — don't change their spelling, and don't put brackets on anything else. Reply with only the rewritten notes, no intro or headings.\n\nNOTES:\n${marked}`;
   const copy=async()=>{try{await navigator.clipboard.writeText(prompt);}catch(e){const t=document.getElementById("sf-rw-prompt");if(t){t.select();document.execCommand("copy");}}setCopied(true);setTimeout(()=>setCopied(false),2000);};
   const res=pasted.trim()?fromMarkers(pasted,links,ctx&&ctx.entries):null;
   const lbl={fontSize:9,fontFamily:"Cinzel",color:"var(--ink3)",letterSpacing:".08em",marginBottom:3};
   const area={width:"100%",fontFamily:"Crimson Pro,serif",fontSize:13.5,lineHeight:1.5,background:"var(--parch2)",border:"1px solid var(--border2)",borderRadius:4,padding:"8px 10px",resize:"vertical",marginBottom:10,outline:"none"};
   return(<div style={{position:"fixed",inset:0,zIndex:3000,background:"rgba(0,0,0,0.65)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={onClose}>
     <div onClick={e=>e.stopPropagation()} style={{background:"var(--parch)",border:"2px solid var(--gold2)",borderRadius:10,padding:20,width:"min(620px,100%)",maxHeight:"92vh",overflowY:"auto",boxShadow:"0 8px 40px rgba(0,0,0,0.6)"}}>
-      <h3 style={{fontFamily:"Cinzel",fontSize:15,color:"var(--gold)",marginBottom:6}}>✨ Rewrite {label}</h3>
-      <div style={{display:"flex",gap:6,marginBottom:10}}>
-        {Object.entries(REWRITE_MODES).map(([k,m])=><button key={k} type="button" className={`btn${mode===k?" act":""}`} onClick={()=>setMode(k)} style={{fontSize:12.5}}>{m.label}</button>)}
-      </div>
+      <h3 style={{fontFamily:"Cinzel",fontSize:15,color:"var(--gold)",marginBottom:6}}>✨ {title}</h3>
+      <p style={{fontSize:13,color:"var(--ink2)",marginBottom:10,lineHeight:1.5}}>Copy this into ChatGPT, paste its answer back below, check it and press Use this. Your gold links come back automatically.</p>
       <div style={lbl}>1 · COPY THIS INTO CHATGPT</div>
-      <textarea id="sf-rw-prompt" readOnly value={prompt} style={{...area,minHeight:90,maxHeight:160}}/>
+      <textarea id="sf-rw-prompt" readOnly value={prompt} style={{...area,minHeight:90,maxHeight:140}}/>
       <div style={{display:"flex",gap:8,justifyContent:"flex-end",flexWrap:"wrap",marginBottom:14}}>
         <a className="btn" href="https://chatgpt.com/" target="_blank" rel="noopener" style={{textDecoration:"none"}}>Open ChatGPT ↗</a>
         <button type="button" className="btn act" onClick={copy}>{copied?"✓ Copied":"📋 Copy prompt"}</button>
@@ -626,6 +622,18 @@ function RewriteBox({label,value,onApply,onClose}){
         <button type="button" className="btn act" disabled={!res} onClick={()=>res&&onApply(res.out)} style={{opacity:res?1:.5}}>✓ Use this</button>
       </div>
     </div>
+  </div>);
+}
+// each person's own notes, as tabs under the final write-up (only people who wrote something)
+function SessionNoteTabs({filled,links}){
+  const [open,setOpen]=useState(null);const cur=filled.find(b=>String(b.cid)===String(open));
+  return(<div style={{marginBottom:14}}>
+    <Ornament/>
+    <div style={{fontSize:9,fontFamily:"Cinzel",color:"var(--ink3)",letterSpacing:"0.08em",marginBottom:6}}>EVERYONE'S NOTES</div>
+    <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:cur?8:0}}>
+      {filled.map(b=><button key={b.cid} type="button" className={`btn${String(open)===String(b.cid)?" act":""}`} onClick={()=>setOpen(o=>String(o)===String(b.cid)?null:b.cid)} style={{fontSize:12.5}}>✒️ {b.label}</button>)}
+    </div>
+    {cur&&<div style={{background:"#fbf6ea",border:"1px solid var(--border2)",borderRadius:6,padding:"10px 16px",fontSize:15,color:"var(--ink)",lineHeight:1.7,fontFamily:"Crimson Pro",whiteSpace:"pre-wrap"}}>{richNodes(cur.n.text,links)}</div>}
   </div>);
 }
 const nbId=(sid,cid)=>`${sid}__${cid}`;
@@ -645,7 +653,7 @@ function buildMentions(lore){
 const sessionNum=e=>{const n=parseInt(e&&e.sessionNumber,10);if(!isNaN(n))return n;const m=/(\d+)/.exec((e&&e.name)||"");return m?parseInt(m[1],10):9999;};
 
 /* ════ SEARCH THE WHOLE WIKI (top bar) ════ */
-const SEARCH_TEXT_FIELDS=["description","lore","abilities","relationships","keyEvents","hoverLore","q_who","q_met","q_do","q_want","q_other","featsWithParty","tactics"];
+const SEARCH_TEXT_FIELDS=["writeup","description","lore","abilities","relationships","keyEvents","hoverLore","q_who","q_met","q_do","q_want","q_other","featsWithParty","tactics"];
 function GlobalSearch({lore,can,full,onOpen}){
   const [q,setQ]=useState("");const [open,setOpen]=useState(false);const [hi,setHi]=useState(0);
   const secLabel=useMemo(()=>{const m={};[...DEFAULT_SECTIONS,...((lore&&lore.__customSections)||[])].forEach(x=>{m[x.id]=x.label;});m.settlements="Places";return m;},[lore&&lore.__customSections]);
@@ -1090,6 +1098,7 @@ function LorePanel({lore,setLore,characters,readOnly,dmMode,openTarget,myPast,on
         const clean=t=>plainLinks(t||"").replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();
         const parts=(lore.sessionNotes||[]).filter(n=>String(n.sessionId)===String(local.id)&&(n.text||"").trim()).map(n=>{const c=characters.find(x=>String(x.id)===String(n.charId));return`${c&&c.name?possessive(c.name)+" notes":"Notes"}: ${clean(n.text)}`;});
         SESSION_OTHER_FIELDS.forEach(f=>{if((local[f]||"").trim())parts.push(clean(local[f]));});
+        if((local.writeup||"").trim())parts.unshift("The session's write-up: "+clean(local.writeup));
         return parts.join("\n\n")||null;})():null}/>}
     {delT&&!readOnly&&<DelModal name={delT.label} onOk={confirmDel} onNo={()=>setDelT(null)}/>}
     {shortAsk&&local&&<TypeConfirmModal title="Clear these boxes?" word="override" okLabel="Clear them" onOk={doShort} onNo={()=>setShortAsk(null)}>
@@ -1349,6 +1358,15 @@ function LorePanel({lore,setLore,characters,readOnly,dmMode,openTarget,myPast,on
                   {canEdit&&<button title="Remove this line" onClick={()=>setLore(prev=>({...prev,sessions:(prev.sessions||[]).map(x=>String(x.id)===String(local.id)?{...x,travel:(x.travel||[]).filter(q=>q.id!==t.id),_ts:Date.now()}:x)}))} style={{background:"none",border:"none",color:"var(--ink3)",cursor:"pointer",fontSize:12,opacity:.6}}>✕</button>}
                 </div>);})}
             </div>:null;
+            // 📜 the final write-up (made from everyone's notes with ChatGPT) is the main body; each person's notes become tabs underneath
+            const writeup=(local.writeup||"").trim();
+            const writeupSource=()=>filled.map(b=>`${b.label.toUpperCase()}:\n${b.n.text.trim()}`).join("\n\n");
+            if(!nbWrite&&writeup)return(<div style={{marginBottom:18}}>
+              {canEdit&&<div style={{display:"flex",justifyContent:"flex-end",margin:"-6px 0 6px"}}><button className="btn" onClick={()=>setNbWrite(true)} style={{fontSize:11.5,padding:"4px 12px"}}>✒️ Write notes</button></div>}
+              <div style={{fontSize:16,color:"var(--ink)",lineHeight:1.75,fontFamily:"Crimson Pro",whiteSpace:"pre-wrap",marginBottom:16}}>{richNodes(writeup,innerLinks)}</div>
+              {filled.length>0&&<SessionNoteTabs filled={filled} links={innerLinks}/>}
+              {travelEl}
+            </div>);
             if(!nbWrite&&filled.length)return(<div style={{marginBottom:18}}>
               {canEdit&&<div style={{display:"flex",justifyContent:"flex-end",margin:"-6px 0 6px"}}><button className="btn" onClick={()=>setNbWrite(true)} style={{fontSize:11.5,padding:"4px 12px"}}>✒️ Write notes</button></div>}
               {filled.map((b,i)=><div key={b.cid} style={{marginBottom:14}}>
@@ -1364,7 +1382,13 @@ function LorePanel({lore,setLore,characters,readOnly,dmMode,openTarget,myPast,on
               {boxes.map(b=>{const n=notes.find(x=>String(x.charId)===String(b.cid));return <NotebookBox key={b.cid} label={b.label} value={n?n.text:""} canEdit={canEdit} onCommit={v=>saveNote(local.id,b.cid,v)}/>;})}
               {otherTxt&&<NotebookBox key="__other" label="Other notes" value={otherTxt} canEdit={canEdit} onCommit={saveOther}/>}
               {!boxes.length&&<div style={{color:"var(--ink3)",fontStyle:"italic"}}>Make a character sheet first — each character gets their own page here.</div>}
-            </div>{travelEl}</div>);
+            </div>
+            <div style={{marginTop:18}}>
+              <NotebookBox key="__writeup" icon="📜" label="Final write-up" value={local.writeup||""} canEdit={canEdit} onCommit={v=>commitField("writeup",v)}
+                emptyText={filled.length?"Press ✨ Write it up with ChatGPT to turn everyone's notes into the story of this session — or tap here and write it yourself.":"Once people have written their notes, press ✨ Write it up with ChatGPT."}
+                rewrite={filled.length?{button:"✨ Write it up with ChatGPT",tip:"Combine everyone's notes into one story — your gold links stay",title:`Write up ${local.name||"this session"}`,intro:WRITEUP_INTRO,source:writeupSource}:null}/>
+            </div>
+            {travelEl}</div>);
           }
           const QF={ally:[["Who are they?","q_who",70],["Where did we meet them?","q_met",60],["What do they do?","q_do",60],["What do they want?","q_want",60],["Other","q_other",80]],
             faction:[["Who are they?","q_who",70],["What do they want?","q_want",60],["Other","q_other",80]]};
