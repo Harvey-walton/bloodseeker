@@ -562,7 +562,9 @@ function NotebookBox({label,value,onCommit,canEdit,rewrite,icon,emptyText}){
   const [rw,setRw]=useState(false);const [undo,setUndo]=useState(null);
   const has=!!(value||"").trim();
   // leave writing mode when you click somewhere else — but not when you click a Grammarly suggestion
-  useEffect(()=>{if(!ed)return;const h=e=>{if(box.current&&box.current.contains(e.target))return;if(isGrammarly(e.target))return;setEd(false);};
+  useEffect(()=>{if(!ed)return;const h=e=>{if(box.current&&box.current.contains(e.target))return;if(isGrammarly(e.target))return;
+      // save what was just typed before the box closes
+      const ae=document.activeElement;if(ae&&box.current&&box.current.contains(ae)&&ae.blur)ae.blur();setEd(false);};
     document.addEventListener("mousedown",h,true);document.addEventListener("touchstart",h,true);
     return()=>{document.removeEventListener("mousedown",h,true);document.removeEventListener("touchstart",h,true);};},[ed]);
   useEffect(()=>{if(!undo)return;const t=setTimeout(()=>setUndo(null),20000);return()=>clearTimeout(t);},[undo]);
@@ -589,6 +591,8 @@ function fromMarkers(text,links,entries){
     const l=links[k]||(entries||[]).find(e=>e.name.toLowerCase()===k);if(!l)return name.trim();used.add(k);return`[@${name.trim()}](lore:${l.sec}:${l.id})`;});
   return{out:out.replace(/\n{3,}/g,"\n\n").trim(),missing:Object.values(links).filter(l=>!used.has(l.name.toLowerCase())).map(l=>l.name)};
 }
+// any [[Name]] left in a write-up (e.g. ChatGPT's answer pasted straight into the box) becomes a gold link when the name is in the wiki
+const linkMarkers=(text,entries)=>!text||text.indexOf("[[")<0?(text||""):fromMarkers(text,{},entries).out;
 function RewriteBox({title,source,intro,onApply,onClose}){
   const ctx=useContext(LinkCtx);
   const [copied,setCopied]=useState(false);const [pasted,setPasted]=useState("");
@@ -1361,7 +1365,7 @@ function LorePanel({lore,setLore,characters,readOnly,dmMode,openTarget,myPast,on
             const writeupSource=()=>filled.map(b=>`${b.label.toUpperCase()}:\n${b.n.text.trim()}`).join("\n\n");
             if(!nbWrite&&writeup)return(<div style={{marginBottom:18}}>
               {canEdit&&<div style={{display:"flex",justifyContent:"flex-end",margin:"-6px 0 6px"}}><button className="btn" onClick={()=>setNbWrite(true)} style={{fontSize:11.5,padding:"4px 12px"}}>✒️ Write notes</button></div>}
-              <div style={{fontSize:16,color:"var(--ink)",lineHeight:1.75,fontFamily:"Crimson Pro",whiteSpace:"pre-wrap",marginBottom:16}}>{richNodes(writeup,innerLinks)}</div>
+              <div style={{fontSize:16,color:"var(--ink)",lineHeight:1.75,fontFamily:"Crimson Pro",whiteSpace:"pre-wrap",marginBottom:16}}>{richNodes(linkMarkers(writeup,innerLinks.entries),innerLinks)}</div>
               {filled.length>0&&<SessionNoteTabs filled={filled} links={innerLinks}/>}
               {travelEl}
             </div>);
@@ -1382,7 +1386,7 @@ function LorePanel({lore,setLore,characters,readOnly,dmMode,openTarget,myPast,on
               {!boxes.length&&<div style={{color:"var(--ink3)",fontStyle:"italic"}}>Make a character sheet first — each character gets their own page here.</div>}
             </div>
             <div style={{marginTop:18}}>
-              <NotebookBox key="__writeup" icon="📜" label="Final write-up" value={local.writeup||""} canEdit={canEdit} onCommit={v=>commitField("writeup",v)}
+              <NotebookBox key="__writeup" icon="📜" label="Final write-up" value={linkMarkers(local.writeup||"",innerLinks.entries)} canEdit={canEdit} onCommit={v=>commitField("writeup",linkMarkers(v,innerLinks.entries))}
                 emptyText={filled.length?"Press ✨ Write it up with ChatGPT to turn everyone's notes into the story of this session — or tap here and write it yourself.":"Once people have written their notes, press ✨ Write it up with ChatGPT."}
                 rewrite={filled.length?{button:"✨ Write it up with ChatGPT",tip:"Combine everyone's notes into one story — your gold links stay",title:`Write up ${local.name||"this session"}`,intro:WRITEUP_INTRO,source:writeupSource}:null}/>
             </div>
@@ -1412,14 +1416,14 @@ function LorePanel({lore,setLore,characters,readOnly,dmMode,openTarget,myPast,on
               if(!(editMode&&canEdit)){if(!wu)return null;
                 const tabs=[["Description","description"],["Key Events & Decisions","keyEvents"],["Background & Lore","lore"],["Relationships & Connections","relationships"]].map(([l,f])=>({cid:f,label:l,n:{text:shownText(local,f,privView)||""}})).filter(t=>t.n.text.trim());
                 (lore.sessionNotes||[]).filter(n=>String(n.sessionId)===String(local.id)&&(n.text||"").trim()).forEach(n=>{const c=characters.find(x=>String(x.id)===String(n.charId));tabs.push({cid:"n"+n.charId,label:c&&c.name?possessive(c.name)+" notes":"Notes",n:{text:n.text}});});
-                return(<div style={{marginBottom:14}}><div style={{fontSize:16,color:"var(--ink)",lineHeight:1.75,fontFamily:"Crimson Pro",whiteSpace:"pre-wrap",marginBottom:16}}>{richNodes(wu,innerLinks)}</div>
+                return(<div style={{marginBottom:14}}><div style={{fontSize:16,color:"var(--ink)",lineHeight:1.75,fontFamily:"Crimson Pro",whiteSpace:"pre-wrap",marginBottom:16}}>{richNodes(linkMarkers(wu,innerLinks.entries),innerLinks)}</div>
                   {tabs.length>0&&<SessionNoteTabs filled={tabs} links={innerLinks} heading="ORIGINAL NOTES"/>}</div>);}
               // older sessions keep all their boxes; the final write-up just sits underneath
               const parts=[["Description","description"],["Key events & decisions","keyEvents"],["Background & lore","lore"],["Who","q_who"],["What happened","q_do"],["Other","q_other"]]
                 .map(([l,f])=>{const t=shownText(local,f,privView);return t&&t.trim()?`${l.toUpperCase()}:\n${t.trim()}`:null;}).filter(Boolean);
               (lore.sessionNotes||[]).filter(n=>String(n.sessionId)===String(local.id)&&(n.text||"").trim()).forEach(n=>{const c=characters.find(x=>String(x.id)===String(n.charId));parts.push(`${(c&&c.name?possessive(c.name)+" notes":"Notes").toUpperCase()}:\n${n.text.trim()}`);});
               return(<div style={{marginBottom:16}}>
-                <NotebookBox key="__writeup" icon="📜" label="Final write-up" value={local.writeup||""} canEdit={canEdit} onCommit={v=>commitField("writeup",v)}
+                <NotebookBox key="__writeup" icon="📜" label="Final write-up" value={linkMarkers(local.writeup||"",innerLinks.entries)} canEdit={canEdit} onCommit={v=>commitField("writeup",linkMarkers(v,innerLinks.entries))}
                   emptyText="Press ✨ Write it up with ChatGPT to turn this session's notes into a story — or tap here and write it yourself."
                   rewrite={parts.length?{button:"✨ Write it up with ChatGPT",tip:"Turn this session's notes into one story — your gold links stay",title:`Write up ${local.name||"this session"}`,intro:WRITEUP_INTRO,source:()=>parts.join("\n\n")}:null}/>
               </div>);})()}
