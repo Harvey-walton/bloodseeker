@@ -466,7 +466,10 @@ function MentionTextarea({value,onCommit,style,className,placeholder,autoFocus,g
   useEffect(()=>()=>clearTimeout(liveT.current),[]);
   const caretToEnd=el=>{const r=document.createRange();const t=el.lastChild;if(t&&t.nodeName==="BR"&&t.dataset.tail)r.setStartBefore(t);else{r.selectNodeContents(el);r.collapse(false);}r.collapse(true);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);};
   const save=()=>{const el=ref.current;if(!el)return;const v=readEditor(el);if(v!==last.current){last.current=v;onCommit(v);}};
-  const changed=()=>{const el=ref.current;if(!el)return;setEmpty(!readEditor(el).trim());if(live){clearTimeout(liveT.current);liveT.current=setTimeout(save,1200);}};
+  const changed=()=>{const el=ref.current;if(!el)return;setEmpty(!readEditor(el).trim());
+    // Grammarly (and other spell checkers) change the text while their card has focus — save that straight away
+    if(document.activeElement!==el){clearTimeout(liveT.current);save();return;}
+    if(live){clearTimeout(liveT.current);liveT.current=setTimeout(save,1200);}};
   const putAtCaret=(node,after)=>{const sel=getSelection();if(!sel.rangeCount)return;const r=sel.getRangeAt(0);r.deleteContents();r.insertNode(node);
     const r2=document.createRange();if(after){r2.setStart(after,after.nodeValue?after.nodeValue.length:0);}else r2.setStartAfter(node);r2.collapse(true);sel.removeAllRanges();sel.addRange(r2);};
   const ensureTail=()=>{const el=ref.current;const l=el.lastChild;if(!l||l.nodeName!=="BR"||!l.dataset.tail){const br=document.createElement("br");br.dataset.tail="1";el.appendChild(br);}};
@@ -553,18 +556,76 @@ function MentionTextarea({value,onCommit,style,className,placeholder,autoFocus,g
 /* ════ SESSION NOTEBOOK — one long page per player, saved on its own so everyone can write at once ════ */
 const NB_LINE=28;
 const nbPaper={backgroundImage:`repeating-linear-gradient(to bottom,transparent 0,transparent ${NB_LINE-1}px,rgba(154,112,32,0.16) ${NB_LINE-1}px,rgba(154,112,32,0.16) ${NB_LINE}px)`,backgroundPosition:"0 10px",lineHeight:NB_LINE+"px",fontSize:15.5,fontFamily:"Crimson Pro,serif",color:"var(--ink)",padding:"10px 16px 18px",minHeight:NB_LINE*12+28};
+const isGrammarly=t=>{let n=t;while(n&&n!==document){if(n.tagName&&/^GRAMMARLY/i.test(n.tagName))return true;n=n.parentNode||n.host;}return false;};
 function NotebookBox({label,value,onCommit,canEdit}){
-  const ctx=useContext(LinkCtx);const [ed,setEd]=useState(false);
+  const ctx=useContext(LinkCtx);const [ed,setEd]=useState(false);const box=useRef(null);
+  const [rw,setRw]=useState(false);const [undo,setUndo]=useState(null);
   const has=!!(value||"").trim();
-  return(<div className="sf-notebook" style={{background:"#fbf6ea",border:"1px solid var(--border2)",borderRadius:6,boxShadow:"0 1px 6px rgba(60,40,10,0.12)",display:"flex",flexDirection:"column",position:"relative"}}>
+  // leave writing mode when you click somewhere else — but not when you click a Grammarly suggestion
+  useEffect(()=>{if(!ed)return;const h=e=>{if(box.current&&box.current.contains(e.target))return;if(isGrammarly(e.target))return;setEd(false);};
+    document.addEventListener("mousedown",h,true);document.addEventListener("touchstart",h,true);
+    return()=>{document.removeEventListener("mousedown",h,true);document.removeEventListener("touchstart",h,true);};},[ed]);
+  useEffect(()=>{if(!undo)return;const t=setTimeout(()=>setUndo(null),20000);return()=>clearTimeout(t);},[undo]);
+  return(<div ref={box} className="sf-notebook" style={{background:"#fbf6ea",border:"1px solid var(--border2)",borderRadius:6,boxShadow:"0 1px 6px rgba(60,40,10,0.12)",display:"flex",flexDirection:"column",position:"relative"}}>
     <div style={{fontFamily:"Cinzel",fontSize:12,letterSpacing:".08em",color:"var(--gold)",padding:"9px 16px 7px",borderBottom:"2px solid rgba(163,36,30,0.35)",background:"rgba(196,154,48,0.08)",display:"flex",alignItems:"center",gap:8,borderRadius:"6px 6px 0 0"}}>
-      <span style={{flex:1}}>✒️ {label}</span>{canEdit&&!ed&&<span style={{fontSize:9.5,color:"var(--ink3)",fontFamily:"Crimson Pro",fontStyle:"italic",letterSpacing:0}}>tap to write · @ to link</span>}
+      <span style={{flex:1}}>✒️ {label}</span>{canEdit&&!ed&&!has&&<span style={{fontSize:9.5,color:"var(--ink3)",fontFamily:"Crimson Pro",fontStyle:"italic",letterSpacing:0}}>tap to write · @ to link</span>}
+      {canEdit&&has&&<button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setRw(true)} title="Have ChatGPT tidy this up or turn it into a story — your gold links stay"
+        style={{fontFamily:"Crimson Pro,serif",fontSize:12,letterSpacing:0,padding:"1px 9px",border:"1px solid var(--gold2)",background:"rgba(196,154,48,0.12)",color:"var(--ink)",borderRadius:10,cursor:"pointer"}}>✨ Rewrite</button>}
     </div>
+    {undo!=null&&<div style={{fontSize:12.5,padding:"5px 16px",background:"rgba(60,140,60,0.1)",color:"var(--ink2)",display:"flex",gap:8,alignItems:"center"}}>
+      <span style={{flex:1}}>✨ Rewritten.</span><button type="button" className="btn" style={{fontSize:11,padding:"1px 8px"}} onClick={()=>{onCommit(undo);setUndo(null);}}>↶ Undo</button></div>}
+    {rw&&<RewriteBox label={label} value={value||""} onClose={()=>setRw(false)} onApply={v=>{setUndo(value||"");onCommit(v);setRw(false);setEd(false);}}/>}
     {ed&&canEdit
-      ?<MentionTextarea value={value||""} onCommit={onCommit} autoFocus grow live noHint onDone={()=>setEd(false)} placeholder="Write anything… type @ to link a person, place or thing" className="sf-nb-text"
+      ?<MentionTextarea value={value||""} onCommit={onCommit} autoFocus grow live noHint placeholder="Write anything… type @ to link a person, place or thing" className="sf-nb-text"
           style={{...nbPaper,width:"100%",border:"none",outline:"none",resize:"none",display:"block",overflow:"hidden"}}/>
       :<div className="sf-nb-text" onClick={e=>{if(e.target.closest&&e.target.closest("a"))return;if(canEdit)setEd(true);}} style={{...nbPaper,whiteSpace:"pre-wrap",cursor:canEdit?"text":"default",wordBreak:"break-word"}}>
         {has?richNodes(value,ctx):<span style={{color:"var(--ink3)",fontStyle:"italic",opacity:.7}}>{canEdit?"Tap here to start writing…":"Nothing written yet."}</span>}</div>}
+  </div>);
+}
+/* ════ ✨ REWRITE — send the notes to ChatGPT with each gold link as a [[marker]], paste the answer back, markers become links again ════ */
+const REWRITE_MODES={
+  tidy:{label:"Tidy it up",text:"Tidy up these Dungeons & Dragons session notes. Fix spelling, grammar and punctuation and make them read smoothly, but keep them in the writer's own voice, keep every fact, and don't add anything new. Keep them about the same length."},
+  story:{label:"Story recap",text:"Rewrite these Dungeons & Dragons session notes as a story-style recap of the session: past tense, from the party's point of view, in a vivid fantasy style. Keep every fact and event in the same order and don't invent anything that didn't happen."}};
+function toMarkers(text){const links={};const out=(text||"").replace(new RegExp(LINK_RE.source,"g"),(m,name,sec,id)=>{const k=name.trim();if(!links[k.toLowerCase()])links[k.toLowerCase()]={name:k,sec,id};return`[[${k}]]`;});return{out,links};}
+function fromMarkers(text,links,entries){
+  const used=new Set();
+  const out=(text||"").replace(/\*\*(\[\[[^\]]+\]\])\*\*/g,"$1").replace(/\[\[([^\[\]\n]{1,80})\]\]/g,(m,name)=>{const k=name.trim().toLowerCase();
+    const l=links[k]||(entries||[]).find(e=>e.name.toLowerCase()===k);if(!l)return name.trim();used.add(k);return`[@${name.trim()}](lore:${l.sec}:${l.id})`;});
+  return{out:out.replace(/\n{3,}/g,"\n\n").trim(),missing:Object.values(links).filter(l=>!used.has(l.name.toLowerCase())).map(l=>l.name)};
+}
+function RewriteBox({label,value,onApply,onClose}){
+  const ctx=useContext(LinkCtx);
+  const [mode,setMode]=useState("tidy");const [copied,setCopied]=useState(false);const [pasted,setPasted]=useState("");
+  const {out:marked,links}=useMemo(()=>toMarkers(value),[value]);
+  const prompt=`${REWRITE_MODES[mode].text}\n\nWords in double square brackets like [[Belloc]] are links in our wiki. Keep every one of them exactly as written, brackets included — don't change their spelling, and don't put brackets on anything else. Reply with only the rewritten notes, no intro or headings.\n\nNOTES:\n${marked}`;
+  const copy=async()=>{try{await navigator.clipboard.writeText(prompt);}catch(e){const t=document.getElementById("sf-rw-prompt");if(t){t.select();document.execCommand("copy");}}setCopied(true);setTimeout(()=>setCopied(false),2000);};
+  const res=pasted.trim()?fromMarkers(pasted,links,ctx&&ctx.entries):null;
+  const lbl={fontSize:9,fontFamily:"Cinzel",color:"var(--ink3)",letterSpacing:".08em",marginBottom:3};
+  const area={width:"100%",fontFamily:"Crimson Pro,serif",fontSize:13.5,lineHeight:1.5,background:"var(--parch2)",border:"1px solid var(--border2)",borderRadius:4,padding:"8px 10px",resize:"vertical",marginBottom:10,outline:"none"};
+  return(<div style={{position:"fixed",inset:0,zIndex:3000,background:"rgba(0,0,0,0.65)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={onClose}>
+    <div onClick={e=>e.stopPropagation()} style={{background:"var(--parch)",border:"2px solid var(--gold2)",borderRadius:10,padding:20,width:"min(620px,100%)",maxHeight:"92vh",overflowY:"auto",boxShadow:"0 8px 40px rgba(0,0,0,0.6)"}}>
+      <h3 style={{fontFamily:"Cinzel",fontSize:15,color:"var(--gold)",marginBottom:6}}>✨ Rewrite {label}</h3>
+      <div style={{display:"flex",gap:6,marginBottom:10}}>
+        {Object.entries(REWRITE_MODES).map(([k,m])=><button key={k} type="button" className={`btn${mode===k?" act":""}`} onClick={()=>setMode(k)} style={{fontSize:12.5}}>{m.label}</button>)}
+      </div>
+      <div style={lbl}>1 · COPY THIS INTO CHATGPT</div>
+      <textarea id="sf-rw-prompt" readOnly value={prompt} style={{...area,minHeight:90,maxHeight:160}}/>
+      <div style={{display:"flex",gap:8,justifyContent:"flex-end",flexWrap:"wrap",marginBottom:14}}>
+        <a className="btn" href="https://chatgpt.com/" target="_blank" rel="noopener" style={{textDecoration:"none"}}>Open ChatGPT ↗</a>
+        <button type="button" className="btn act" onClick={copy}>{copied?"✓ Copied":"📋 Copy prompt"}</button>
+      </div>
+      <div style={lbl}>2 · PASTE CHATGPT'S ANSWER HERE</div>
+      <textarea value={pasted} onChange={e=>setPasted(e.target.value)} placeholder="Paste the rewritten notes…" style={{...area,minHeight:110}}/>
+      {res&&<>
+        <div style={lbl}>3 · CHECK IT</div>
+        <div style={{...nbPaper,minHeight:0,height:"auto",flex:"none",background:"#fbf6ea",border:"1px solid var(--border2)",borderRadius:4,padding:"6px 12px",maxHeight:220,overflowY:"auto",whiteSpace:"pre-wrap",marginBottom:8}}>{richNodes(res.out,ctx)}</div>
+        {res.missing.length>0&&<div style={{fontSize:12.5,color:"#a3241e",marginBottom:8}}>⚠ These links didn't come back: {res.missing.join(", ")}. You can add them again with @ afterwards.</div>}
+      </>}
+      <div style={{display:"flex",gap:8,justifyContent:"flex-end",flexWrap:"wrap"}}>
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn act" disabled={!res} onClick={()=>res&&onApply(res.out)} style={{opacity:res?1:.5}}>✓ Use this</button>
+      </div>
+    </div>
   </div>);
 }
 const nbId=(sid,cid)=>`${sid}__${cid}`;
