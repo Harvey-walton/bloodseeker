@@ -623,11 +623,11 @@ function RewriteBox({title,source,intro,onApply,onClose}){
   </div>);
 }
 // each person's own notes, as tabs under the final write-up (only people who wrote something)
-function SessionNoteTabs({filled,links}){
+function SessionNoteTabs({filled,links,heading}){
   const [open,setOpen]=useState(null);const cur=filled.find(b=>String(b.cid)===String(open));
   return(<div style={{marginBottom:14}}>
     <Ornament/>
-    <div style={{fontSize:9,fontFamily:"Cinzel",color:"var(--ink3)",letterSpacing:"0.08em",marginBottom:6}}>EVERYONE'S NOTES</div>
+    <div style={{fontSize:9,fontFamily:"Cinzel",color:"var(--ink3)",letterSpacing:"0.08em",marginBottom:6}}>{heading||"EVERYONE'S NOTES"}</div>
     <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:cur?8:0}}>
       {filled.map(b=><button key={b.cid} type="button" className={`btn${String(open)===String(b.cid)?" act":""}`} onClick={()=>setOpen(o=>String(o)===String(b.cid)?null:b.cid)} style={{fontSize:12.5}}>✒️ {b.label}</button>)}
     </div>
@@ -1408,7 +1408,12 @@ function LorePanel({lore,setLore,characters,readOnly,dmMode,openTarget,myPast,on
             {kd==="session"&&(()=>{
               const wu=(local.writeup||"").trim();
               // reading: the write-up is plain text at the top of the page
-              if(!(editMode&&canEdit))return wu?<div style={{marginBottom:14}}><div style={{fontSize:16,color:"var(--ink)",lineHeight:1.75,fontFamily:"Crimson Pro",whiteSpace:"pre-wrap"}}>{richNodes(wu,innerLinks)}</div><Ornament/></div>:null;
+              // …and the original boxes fold away into tabs underneath it
+              if(!(editMode&&canEdit)){if(!wu)return null;
+                const tabs=[["Description","description"],["Key Events & Decisions","keyEvents"],["Background & Lore","lore"],["Relationships & Connections","relationships"]].map(([l,f])=>({cid:f,label:l,n:{text:shownText(local,f,privView)||""}})).filter(t=>t.n.text.trim());
+                (lore.sessionNotes||[]).filter(n=>String(n.sessionId)===String(local.id)&&(n.text||"").trim()).forEach(n=>{const c=characters.find(x=>String(x.id)===String(n.charId));tabs.push({cid:"n"+n.charId,label:c&&c.name?possessive(c.name)+" notes":"Notes",n:{text:n.text}});});
+                return(<div style={{marginBottom:14}}><div style={{fontSize:16,color:"var(--ink)",lineHeight:1.75,fontFamily:"Crimson Pro",whiteSpace:"pre-wrap",marginBottom:16}}>{richNodes(wu,innerLinks)}</div>
+                  {tabs.length>0&&<SessionNoteTabs filled={tabs} links={innerLinks} heading="ORIGINAL NOTES"/>}</div>);}
               // older sessions keep all their boxes; the final write-up just sits underneath
               const parts=[["Description","description"],["Key events & decisions","keyEvents"],["Background & lore","lore"],["Who","q_who"],["What happened","q_do"],["Other","q_other"]]
                 .map(([l,f])=>{const t=shownText(local,f,privView);return t&&t.trim()?`${l.toUpperCase()}:\n${t.trim()}`:null;}).filter(Boolean);
@@ -1418,6 +1423,7 @@ function LorePanel({lore,setLore,characters,readOnly,dmMode,openTarget,myPast,on
                   emptyText="Press ✨ Write it up with ChatGPT to turn this session's notes into a story — or tap here and write it yourself."
                   rewrite={parts.length?{button:"✨ Write it up with ChatGPT",tip:"Turn this session's notes into one story — your gold links stay",title:`Write up ${local.name||"this session"}`,intro:WRITEUP_INTRO,source:()=>parts.join("\n\n")}:null}/>
               </div>);})()}
+            {!(kd==="session"&&(local.writeup||"").trim()&&!(editMode&&canEdit))&&<>
             {qset&&qset.filter(([,f])=>(local[f]||"").trim()||(local["dm_"+f]||"").trim()).map(([l,f,h])=>TF(l,f,h))}
             {TF("Description","description",100)}
             {TF("Background & Lore","lore",120)}
@@ -1426,6 +1432,7 @@ function LorePanel({lore,setLore,characters,readOnly,dmMode,openTarget,myPast,on
             {!["session","history"].includes(kd)&&TF("Relationships & Connections","relationships",90)}
             {["ally","enemy"].includes(kd)&&TF("Feats with the Party","featsWithParty",90)}
             {kd==="session"&&TF("Key Events & Decisions","keyEvents",120)}
+            </>}
           </>);
         })()}
         
