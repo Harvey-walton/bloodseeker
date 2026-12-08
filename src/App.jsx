@@ -1415,6 +1415,16 @@ function LorePanel({lore,setLore,characters,readOnly,dmMode,openTarget,myPast,on
             {!["session","history"].includes(kd)&&TF("Relationships & Connections","relationships",90)}
             {["ally","enemy"].includes(kd)&&TF("Feats with the Party","featsWithParty",90)}
             {kd==="session"&&TF("Key Events & Decisions","keyEvents",120)}
+            {kd==="session"&&(canEdit||(local.writeup||"").trim())&&(()=>{
+              // older sessions keep all their boxes; the final write-up just sits underneath
+              const parts=[["Description","description"],["Key events & decisions","keyEvents"],["Background & lore","lore"],["Who","q_who"],["What happened","q_do"],["Other","q_other"]]
+                .map(([l,f])=>{const t=shownText(local,f,privView);return t&&t.trim()?`${l.toUpperCase()}:\n${t.trim()}`:null;}).filter(Boolean);
+              (lore.sessionNotes||[]).filter(n=>String(n.sessionId)===String(local.id)&&(n.text||"").trim()).forEach(n=>{const c=characters.find(x=>String(x.id)===String(n.charId));parts.push(`${(c&&c.name?possessive(c.name)+" notes":"Notes").toUpperCase()}:\n${n.text.trim()}`);});
+              return(<div style={{marginTop:18,marginBottom:12}}>
+                <NotebookBox key="__writeup" icon="📜" label="Final write-up" value={local.writeup||""} canEdit={canEdit} onCommit={v=>commitField("writeup",v)}
+                  emptyText="Press ✨ Write it up with ChatGPT to turn this session's notes into a story — or tap here and write it yourself."
+                  rewrite={parts.length?{button:"✨ Write it up with ChatGPT",tip:"Turn this session's notes into one story — your gold links stay",title:`Write up ${local.name||"this session"}`,intro:WRITEUP_INTRO,source:()=>parts.join("\n\n")}:null}/>
+              </div>);})()}
           </>);
         })()}
         
