@@ -1355,7 +1355,7 @@ function LorePanel({lore,setLore,characters,readOnly,dmMode,openTarget,myPast,on
               {trav.map(t=>{const who=(t.who||[]).map(id=>{const c=characters.find(x=>String(x.id)===String(id));return c?c.name:null;}).filter(Boolean).join(", ");
                 const f=setName(t.from),to=setName(t.to);
                 return(<div key={t.id} style={{display:"flex",gap:8,alignItems:"baseline",fontSize:14.5,fontFamily:"Crimson Pro",color:"var(--ink)",lineHeight:1.6}}>
-                  <span style={{fontFamily:"Cinzel",fontSize:11,color:"var(--ink3)",whiteSpace:"nowrap"}}>{t.date||""}</span>
+                  <span style={{fontFamily:"Cinzel",fontSize:11,color:"var(--ink3)",whiteSpace:"nowrap"}}>{(t.date||"").replace(/\b(3\d\d) TA\b/,(m,y)=>`${+y+360} TA`)}</span>
                   <span style={{flex:1}}><b>{who||"Someone"}</b>: {f&&to?<>{f} → {to}</>:f?<>set out from {f}</>:<>arrived at {to}</>}</span>
                   {canEdit&&<button title="Remove this line" onClick={()=>setLore(prev=>({...prev,sessions:(prev.sessions||[]).map(x=>String(x.id)===String(local.id)?{...x,travel:(x.travel||[]).filter(q=>q.id!==t.id),_ts:Date.now()}:x)}))} style={{background:"none",border:"none",color:"var(--ink3)",cursor:"pointer",fontSize:12,opacity:.6}}>✕</button>}
                 </div>);})}
@@ -2107,12 +2107,14 @@ const restHeal=ch=>Math.max(0,dieValue(ch.hitDieMax)+abMod(ch.con));
 const MARK_DAYS=7,MAX_MARKS=4;
 const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
 // the campaign year: 372 of the Third Age (rolls over to 373 after 31st December)
-const START_YEAR=372;
+// the campaign year: 732 of the Third Age (it was briefly set to 372 by mistake — any year saved as 3xx reads as 7xx)
+const START_YEAR=732;
+const fixYear=y=>{y=parseInt(y,10);if(isNaN(y))return START_YEAR;return y<700?y+360:y;};
 const DEFAULT_CLOCK={dayNo:0,month:4,day:20,year:START_YEAR};
-const clockOf=d=>{const c={...DEFAULT_CLOCK,...((d&&d.clock)||{})};const y=parseInt(c.year,10);return{...c,year:isNaN(y)?START_YEAR:y};};
-const addDays=(c,n)=>{const dt=new Date(2001,(c.month||4)-1,(c.day||20)+n);const y=(parseInt(c.year,10)||START_YEAR)+(dt.getFullYear()-2001);return{...c,dayNo:(c.dayNo||0)+n,month:dt.getMonth()+1,day:dt.getDate(),year:y};};
-const fmtDate=c=>{const d=c.day||1;const sfx=(d%10===1&&d!==11)?"st":(d%10===2&&d!==12)?"nd":(d%10===3&&d!==13)?"rd":"th";const y=parseInt(c.year,10)||START_YEAR;return`${d}${sfx} ${MONTHS[(c.month||1)-1]}, ${y} TA`;};
-const fmtDateLong=c=>{const d=c.day||1;const sfx=(d%10===1&&d!==11)?"st":(d%10===2&&d!==12)?"nd":(d%10===3&&d!==13)?"rd":"th";const y=parseInt(c.year,10)||START_YEAR;return`${d}${sfx} of ${MONTHS[(c.month||1)-1]}, ${y} of the Third Age`;};
+const clockOf=d=>{const c={...DEFAULT_CLOCK,...((d&&d.clock)||{})};return{...c,year:fixYear(c.year)};};
+const addDays=(c,n)=>{const dt=new Date(2001,(c.month||4)-1,(c.day||20)+n);const y=fixYear(c.year)+(dt.getFullYear()-2001);return{...c,dayNo:(c.dayNo||0)+n,month:dt.getMonth()+1,day:dt.getDate(),year:y};};
+const fmtDate=c=>{const d=c.day||1;const sfx=(d%10===1&&d!==11)?"st":(d%10===2&&d!==12)?"nd":(d%10===3&&d!==13)?"rd":"th";const y=fixYear(c.year);return`${d}${sfx} ${MONTHS[(c.month||1)-1]}, ${y} TA`;};
+const fmtDateLong=c=>{const d=c.day||1;const sfx=(d%10===1&&d!==11)?"st":(d%10===2&&d!==12)?"nd":(d%10===3&&d!==13)?"rd":"th";const y=fixYear(c.year);return`${d}${sfx} of ${MONTHS[(c.month||1)-1]}, ${y} of the Third Age`;};
 
 /* ════ MAP PIECES: each character's chess piece on the map, and the travel log in Session Details ════ */
 // char.piece = picture (white background removed), char.pieceAspect = height/width
